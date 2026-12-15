@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { Logo } from "@/components/logo";
+import type { Metadata } from "next";
 import { AuthForm } from "@/components/auth-form";
 
-export default function Register() { return <main className="shell" style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: "40px 0" }}><section className="glass card" style={{ width: "min(540px,100%)" }}><Logo /><h1 style={{ fontSize: 36, margin: "32px 0 8px" }}>Create your account</h1><p className="muted">Use your full name or continue securely with Google.</p><AuthForm mode="register" /><p className="muted">Already registered? <Link href="/login">Sign in</Link></p></section></main>; }
+export const metadata: Metadata = { title: "Create an account" };
+
+export default function Register() { return <><h1>Create your account</h1><p className="muted">Use your full name or continue securely with Google.</p><AuthForm mode="register" /><p className="muted auth-links">Already registered? <Link href="/login">Sign in</Link></p></>; }

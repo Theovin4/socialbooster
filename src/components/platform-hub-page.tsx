@@ -14,7 +14,7 @@ export async function PlatformHubPage({ hub }: { hub: PlatformHub }) {
     { question: "Can I track an order?", answer: "Yes. Signed-in customers can view current status, start count and remaining quantity from the order page when those values are supplied." },
   ];
   const schema = { "@context": "https://schema.org", "@graph": [{ "@type": "CollectionPage", name: `${hub.name} Services`, url: `${siteUrl}/${hub.slug}`, description: hub.overview }, { "@type": "FAQPage", mainEntity: faq.map((item) => ({ "@type": "Question", name: item.question, acceptedAnswer: { "@type": "Answer", text: item.answer } })) }] };
-  return <><SiteHeader /><main className="shell" style={{ minHeight: "68vh", padding: "78px 0" }}>
+  return <><SiteHeader skipToMain /><main id="main-content" tabIndex={-1} className="shell" style={{ minHeight: "68vh", padding: "78px 0" }}>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
     <span className="eyebrow">{hub.name} services</span>
     <h1 className="page-heading">{hub.name} services with clear ordering information.</h1>

@@ -139,7 +139,8 @@ describe("Firebase optimization architecture", () => {
     expect(orderForm).toContain("/api/public/services/${encodeURIComponent(serviceId)}/details");
     expect(orderForm).toContain('detailsStatus !== "ready"');
     expect(orderForm).not.toContain("<select");
-    expect(orderForm).toContain('role="dialog"');
+    expect(orderForm).toContain('<dialog id="order-service-picker"');
+    expect(orderForm).toContain('dialog.showModal()');
     expect(orderForm).toContain("Search service name or ID...");
   });
 

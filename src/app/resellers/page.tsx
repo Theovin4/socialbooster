@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default function ResellersPage() {
-  return <><SiteHeader /><main className="shell" style={{ padding: "88px 0", minHeight: "65vh" }}>
+  return <><SiteHeader skipToMain /><main id="main-content" tabIndex={-1} className="shell" style={{ padding: "88px 0", minHeight: "65vh" }}>
     <span className="eyebrow">Agency and reseller workflows</span><h1 style={{ fontSize: "clamp(2.8rem,7vw,5.4rem)", letterSpacing: "-.055em", maxWidth: 1050 }}>Manage repeat orders without losing operational control.</h1>
     <p className="muted page-lead">Use one wallet, searchable services, mass ordering and API access to manage eligible orders. Prices, limits and service availability remain visible before submission.</p>
     <section className="grid3" style={{ marginTop: 38 }}><article className="glass card"><h2>Mass ordering</h2><p className="muted">Prepare multiple eligible orders from the customer dashboard and review each target, quantity and charge before submission.</p></article><article className="glass card"><h2>API access</h2><p className="muted">Create a private API key, list services, check balance, submit retry-safe orders and retrieve status through the documented v2 interface.</p></article><article className="glass card"><h2>One wallet</h2><p className="muted">Fund one protected NGN wallet and see the exact customer charge before each manual, mass-order or API submission.</p></article><article className="glass card"><h2>Central tracking</h2><p className="muted">Review customer-facing order references, delivery status and support options without exposing upstream infrastructure.</p></article></section>

@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 export default function BlogPage() {
-  return <><SiteHeader /><main className="shell" style={{ minHeight: "65vh", padding: "90px 0" }}>
+  return <><SiteHeader skipToMain /><main id="main-content" tabIndex={-1} className="shell" style={{ minHeight: "65vh", padding: "90px 0" }}>
     <span className="eyebrow">Nigeria marketing guides</span>
     <h1 style={{ fontSize: "clamp(2.8rem,7vw,5rem)", letterSpacing: "-.055em" }}>Practical social media guidance.</h1>
     <p className="muted page-lead">{Object.keys(guides).length} guides for Nigerian creators and businesses.</p>

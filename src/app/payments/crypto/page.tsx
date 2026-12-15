@@ -20,7 +20,7 @@ export default function CryptoPaymentsPage() {
     { q: "Can a crypto payment be reversed?", a: "Blockchain transfers are generally irreversible. Wallet refunds are reviewed under the published refund policy and do not reverse the original network transfer." },
   ];
   const schema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faq.map((item) => ({ "@type": "Question", name: item.q, acceptedAnswer: { "@type": "Answer", text: item.a } })) };
-  return <><SiteHeader /><main className="shell" style={{ padding: "88px 0", minHeight: "65vh", maxWidth: 980 }}>
+  return <><SiteHeader skipToMain /><main id="main-content" tabIndex={-1} className="shell" style={{ padding: "88px 0", minHeight: "65vh", maxWidth: 980 }}>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
     <span className="eyebrow">Cryptocurrency funding</span><h1 style={{ fontSize: "clamp(2.8rem,7vw,5.2rem)", letterSpacing: "-.055em" }}>Pay with supported Bitcoin or USDT options.</h1>
     <p className="muted page-lead">Crypto deposits use a live, time-limited quote and are credited only after the transfer is confirmed and approved. The authenticated wallet always contains the current payment instructions.</p>

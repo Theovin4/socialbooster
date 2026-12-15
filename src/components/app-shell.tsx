@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Activity, BadgeDollarSign, Bell, Bitcoin, Braces, ChartNoAxesCombined, ClipboardList, Gauge, Headphones, Home, Layers3, LogOut, Mail, Menu, PlusCircle, ReceiptText, RefreshCcw, SearchCheck, Settings, ShieldCheck, TrendingUp, UsersRound, WalletCards, X } from "lucide-react";
 import { Logo } from "./logo";
 
@@ -37,11 +37,42 @@ const adminLinks = [
   { label: "Email marketing", href: "/admin/email-marketing", icon: Mail },
 ];
 
+const customerGroups = [
+  { heading: "Workspace", links: [0, 1, 2, 5, 6] },
+  { heading: "Wallet", links: [3, 4] },
+  { heading: "Account", links: [7, 8, 9, 10, 11] },
+];
+const adminGroups = [
+  { heading: "Operations", links: [0, 1, 8, 7, 9, 10, 11] },
+  { heading: "Finance", links: [2, 3, 4, 6] },
+  { heading: "Growth", links: [5, 12] },
+];
+
 export function AppShell({ admin = false, children }: { admin?: boolean; children: React.ReactNode }) {
   const pathname = usePathname(), router = useRouter(), [open, setOpen] = useState(false);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const links = admin ? adminLinks : customerLinks;
+  const groups = admin ? adminGroups : customerGroups;
   async function logout() { await fetch("/api/auth/session", { method: "DELETE" }); router.replace("/login?notice=signed-out"); router.refresh(); }
-  const navigation = <><div className="portal-brand"><Logo /><span className="portal-role">{admin ? "Administration" : "Customer portal"}</span></div><nav className="portal-nav" aria-label={admin ? "Admin navigation" : "Customer navigation"}>{links.map(({ label, href, icon: Icon }) => { const active = pathname === href || (href !== (admin ? "/admin" : "/dashboard") && pathname.startsWith(`${href}/`)); return <Link key={href} href={href} onClick={() => setOpen(false)} className={`portal-link${active ? " active" : ""}`}><Icon size={18} strokeWidth={1.8} /><span>{label}</span></Link>; })}</nav><div className="portal-sidebar-footer"><button type="button" className="portal-link portal-logout" onClick={logout}><LogOut size={18} /><span>Sign out</span></button></div></>;
+  const navigationName = admin ? "Admin navigation" : "Customer navigation";
+  const navigation = (mobile: boolean) => <>
+    <div className="portal-brand"><Logo /><span className="portal-role">{admin ? "Administration" : "Customer portal"}</span></div>
+    <nav className="portal-nav" aria-label={navigationName}>{groups.map((group) => <section className="portal-nav-group" key={group.heading} aria-label={group.heading}><p>{group.heading}</p>{group.links.map((index) => {
+      const { label, href, icon: Icon } = links[index];
+      const active = pathname === href || (href !== (admin ? "/admin" : "/dashboard") && pathname.startsWith(`${href}/`));
+      return <Link key={href} href={href} onClick={mobile ? () => drawer.current?.close() : undefined} aria-current={active ? "page" : undefined} className={`portal-link${active ? " active" : ""}`}><Icon size={18} strokeWidth={1.8} aria-hidden="true" /><span>{label}</span></Link>;
+    })}</section>)}</nav>
+    <div className="portal-sidebar-footer"><button type="button" className="portal-link portal-logout" onClick={logout}><LogOut size={18} aria-hidden="true" /><span>Sign out</span></button></div>
+  </>;
 
-  return <div className="portal-layout"><aside className="portal-sidebar">{navigation}</aside><header className="portal-mobile-header"><Logo /><button className="icon-button" onClick={() => setOpen(true)} aria-label="Open navigation"><Menu /></button></header>{open ? <div className="portal-drawer-layer" role="dialog" aria-modal="true" aria-label="Navigation"><button className="portal-backdrop" onClick={() => setOpen(false)} aria-label="Close navigation" /><aside className="portal-drawer"><button className="icon-button portal-drawer-close" onClick={() => setOpen(false)} aria-label="Close navigation"><X /></button>{navigation}</aside></div> : null}<main className="portal-content">{children}</main></div>;
+  return <div className="portal-layout" data-portal={admin ? "admin" : "customer"}>
+    <a className="skip-link" href="#portal-main">Skip to main content</a>
+    <aside className="portal-sidebar">{navigation(false)}</aside>
+    <header className="portal-mobile-header"><Logo /><button ref={trigger} type="button" className="icon-button" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="portal-mobile-nav" aria-expanded={open} onClick={() => { drawer.current?.showModal(); setOpen(true); }}><Menu size={20} aria-hidden="true" /></button></header>
+    <dialog id="portal-mobile-nav" ref={drawer} className="portal-native-drawer" aria-label={navigationName} onClose={() => { setOpen(false); trigger.current?.focus(); }}>
+      <button autoFocus type="button" className="icon-button portal-drawer-close" onClick={() => drawer.current?.close()} aria-label="Close navigation"><X size={20} aria-hidden="true" /></button>{navigation(true)}
+    </dialog>
+    <main id="portal-main" tabIndex={-1} className="portal-content">{children}</main>
+  </div>;
 }

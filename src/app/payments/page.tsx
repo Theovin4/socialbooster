@@ -18,7 +18,7 @@ const methods = [
 
 export default function PaymentsPage() {
   const schema = { "@context": "https://schema.org", "@type": "WebPage", name: "Social Booster payment methods", url: "https://www.socialbooster.net.ng/payments", about: { "@type": "Thing", name: "Online payment methods" } };
-  return <><SiteHeader /><main className="shell" style={{ padding: "88px 0", minHeight: "65vh" }}>
+  return <><SiteHeader skipToMain /><main id="main-content" tabIndex={-1} className="shell" style={{ padding: "88px 0", minHeight: "65vh" }}>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
     <span className="eyebrow">Wallet funding</span><h1 style={{ fontSize: "clamp(2.8rem,7vw,5.4rem)", letterSpacing: "-.055em", maxWidth: 980 }}>Choose an available payment method with confidence.</h1>
     <p className="muted page-lead">Your wallet shows the payment methods available to your account. Every credit has a transaction record and is verified before it can be used for an order.</p>

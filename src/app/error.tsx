@@ -1,7 +1,7 @@
 "use client";
 
-import { Toast } from "@/components/toast";
+import Link from "next/link";
 
 export default function GlobalError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  return <main className="shell" style={{ minHeight: "70vh", display: "grid", placeItems: "center" }}><Toast type="error" title="Something went wrong" message="We could not complete that action. Please try again." /><section className="glass card" style={{ width: "min(560px,100%)", textAlign: "center" }}><span className="eyebrow">Temporary issue</span><h1>This page could not load</h1><p className="muted">Your account and payment details remain safe. Try the action again, or contact support if it continues.</p><button className="btn primary" onClick={reset}>Try again</button></section></main>;
+  return <main className="shell auth-frame"><section className="glass card recovery-panel"><span className="eyebrow">Temporary issue</span><h1>This page could not load</h1><p className="muted">Try loading the page again. If the error came after submitting a payment or order, check your activity before submitting it again.</p><div className="recovery-actions"><button type="button" className="btn primary" onClick={reset}>Reload this view</button><Link className="btn" href="/contact">Contact support</Link></div></section></main>;
 }

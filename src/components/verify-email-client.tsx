@@ -13,6 +13,6 @@ export function VerifyEmailClient({ code }: { code?: string }) {
       .then(() => { window.location.replace("/login?notice=email-verified"); })
       .catch(() => setState("failed"));
   }, [code]);
-  if (state === "working") return <><h1 style={{ fontSize: 36, margin: "32px 0 8px" }}>Confirming your email</h1><p className="muted">Please wait a moment. You will be taken to sign in automatically.</p></>;
-  return <><h1 style={{ fontSize: 36, margin: "32px 0 8px" }}>This link is no longer active</h1><p className="muted">Your email may already be verified, or the link may have expired. Sign in to continue or request a fresh link from your dashboard.</p><Link className="btn primary" href="/login" style={{ marginTop: 18 }}>Continue to sign in</Link></>;
+  if (state === "working") return <><h1>Confirming your email</h1><p className="muted" role="status">Please wait a moment. You will be taken to sign in automatically.</p></>;
+  return <><h1>This link is no longer active</h1><p className="muted">Your email may already be verified, or the link may have expired. Sign in to continue or request a fresh link from your dashboard.</p><p className="recovery-actions"><Link className="btn primary" href="/login">Continue to sign in</Link></p></>;
 }

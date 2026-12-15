@@ -1,7 +1,17 @@
 import Link from "next/link";
 import { Logo } from "./logo";
 
-const links = ["services", "instagram", "tiktok", "facebook", "youtube", "telegram", "pricing", "payments", "payments/crypto", "resellers", "api-docs", "how-it-works", "africa", "blog", "about", "editorial-policy", "contact", "faq", "terms", "privacy", "refund-policy", "acceptable-use", "cookie-policy"];
+const groups = [
+  { name: "Explore", links: [["services", "Services"], ["pricing", "Pricing"], ["instagram", "Instagram"], ["tiktok", "TikTok"], ["facebook", "Facebook"], ["youtube", "YouTube"], ["telegram", "Telegram"], ["africa", "African markets"]] },
+  { name: "Resources", links: [["how-it-works", "How it works"], ["payments", "Payment options"], ["payments/crypto", "Crypto payments"], ["resellers", "Resellers"], ["api-docs", "API documentation"], ["blog", "Guides"], ["faq", "Frequently asked questions"], ["contact", "Contact"]] },
+  { name: "Company and policies", links: [["about", "About"], ["editorial-policy", "Editorial policy"], ["terms", "Terms"], ["privacy", "Privacy"], ["refund-policy", "Refund policy"], ["acceptable-use", "Acceptable use"], ["cookie-policy", "Cookie policy"]] },
+];
 export function SiteFooter() {
-  return <footer style={{ borderTop: "1px solid var(--line)", padding: "52px 0 30px", marginTop: 80 }}><div className="shell"><div style={{ display: "flex", gap: 30, justifyContent: "space-between", flexWrap: "wrap" }}><div style={{ maxWidth: 390 }}><Logo /><p className="muted" style={{ lineHeight: 1.7 }}>A secure social media services marketplace for creators, growing brands, agencies and resellers across Nigeria and Africa.</p></div><div style={{ display: "flex", gap: 18, flexWrap: "wrap", maxWidth: 670 }}>{links.map((item) => <Link key={item} className="muted" href={`/${item}`}>{item.replaceAll("-", " ")}</Link>)}</div></div><p className="muted" style={{ borderTop: "1px solid var(--line)", paddingTop: 24, marginTop: 34, fontSize: 13 }}>© {new Date().getFullYear()} Social Booster. Service and payment availability varies by location and platform rules.</p></div></footer>;
+  return <footer className="site-footer"><div className="shell">
+    <div className="site-footer-layout">
+      <div className="site-footer-brand"><Logo /><p className="muted">A secure social media services marketplace for creators, growing brands, agencies and resellers across Nigeria and Africa.</p></div>
+      {groups.map(({ name, links }) => <nav key={name} className="site-footer-nav" aria-label={name}><h2>{name}</h2><ul>{links.map(([href, label]) => <li key={href}><Link href={`/${href}`}>{label}</Link></li>)}</ul></nav>)}
+    </div>
+    <p className="muted site-footer-legal">© {new Date().getFullYear()} Social Booster. Service and payment availability varies by location and platform rules.</p>
+  </div></footer>;
 }

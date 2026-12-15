@@ -143,7 +143,7 @@ export default async function OrdersPage({
         </div>
       ) : (
         <>
-          <div className="glass data-table-wrap orders-desktop">
+          <div className="glass data-table-wrap orders-desktop" tabIndex={0} role="region" aria-label="Orders table">
             <table className="data-table orders-table">
               <thead>
                 <tr>

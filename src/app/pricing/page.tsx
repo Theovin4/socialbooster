@@ -33,7 +33,7 @@ export default async function PricingPage() {
   }
   const schema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: questions.map(([name, text]) => ({ "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text } })) };
 
-  return <><SiteHeader /><main className="shell pricing-page">
+  return <><SiteHeader skipToMain /><main id="main-content" tabIndex={-1} className="shell pricing-page">
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
     <section className="pricing-hero"><span className="eyebrow">Transparent service pricing</span><h1>Calculate the right order before you pay.</h1><p className="muted page-lead">Compare live catalogue examples, check service limits, and estimate the exact wallet charge for your quantity.</p><div className="pricing-hero-actions"><a className="btn primary" href="#estimator">Estimate a price</a><Link className="btn" href="/services">Browse all services</Link></div></section>
     <div id="estimator"><PricingEstimator services={services} /></div>

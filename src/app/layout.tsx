@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { ConsentManager } from "@/components/consent-manager";
 import { SupportAssistant } from "@/components/support-assistant";
 import "./globals.css";
+import "./design-system.css";
 
 const siteUrl = "https://www.socialbooster.net.ng";
 export const metadata: Metadata = {

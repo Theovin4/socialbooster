@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { Calculator, Check, CheckCircle2, ChevronDown, Info, Link2, Search, X } from "lucide-react";
 import { formatMoney } from "@/lib/money";
 import { Toast } from "./toast";
@@ -18,6 +18,9 @@ export function NewOrderForm({ services, selectedId, action }: { services: Order
   const [details, setDetails] = useState<LoadedDetails | null>(null);
   const [detailsStatus, setDetailsStatus] = useState<"idle" | "loading" | "ready" | "error">(selectedId ? "loading" : "idle");
   const [pickerOpen, setPickerOpen] = useState(false);
+  const picker = useRef<HTMLDialogElement>(null);
+  const pickerTrigger = useRef<HTMLButtonElement>(null);
+  const pickerSearch = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [pickerItems, setPickerItems] = useState<OrderService[]>(services);
   const [pickerTotal, setPickerTotal] = useState(services.length);
@@ -51,11 +54,13 @@ export function NewOrderForm({ services, selectedId, action }: { services: Order
   }, [pickerOpen, query]);
   useEffect(() => {
     if (!pickerOpen) return;
+    const dialog = picker.current;
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    pickerSearch.current?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setPickerOpen(false); };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("keydown", closeOnEscape); };
+    return () => { document.body.style.overflow = previousOverflow; };
   }, [pickerOpen]);
 
   const openPicker = () => {
@@ -70,7 +75,7 @@ export function NewOrderForm({ services, selectedId, action }: { services: Order
     setQuantity("");
     setDetails(null);
     setDetailsStatus("loading");
-    setPickerOpen(false);
+    picker.current?.close();
     trackAnalyticsEvent("service_view", { service_id: item.id, surface: "new_order" });
     trackAnalyticsEvent("select_item", { item_list_id: "new_order", items: [{ item_id: item.id, item_name: item.name }] });
   };
@@ -78,7 +83,7 @@ export function NewOrderForm({ services, selectedId, action }: { services: Order
   return <div className="glass card order-form-card">{state.status === "error" && state.message ? <Toast key={state.message} kind="error" title="Order not submitted" message={state.message} /> : null}<form action={formAction} className="order-form" onSubmit={() => { trackAnalyticsEvent("order_start", { service_id: serviceId }); trackAnalyticsEvent("begin_checkout", { currency: "NGN", value: charge / 100, items: service ? [{ item_id: service.id, item_name: service.name, item_category: service.category, quantity: numericQuantity, price: service.rateMinor / 100000 }] : [] }); }}>
     <div className="order-step"><span>1</span><div><strong>Choose a service</strong></div></div>
     <div className="form-grid">
-      <label className="form-span">Service<input type="hidden" name="serviceId" value={serviceId} required /><button className={`service-picker-trigger ${service ? "selected" : ""}`} type="button" onClick={openPicker} aria-haspopup="dialog"><span>{service ? <><small>{service.id}</small><strong>{service.name}</strong><em>{formatMoney(BigInt(service.rateMinor), "NGN")} per 1,000</em></> : <strong>Search and choose a service</strong>}</span><ChevronDown aria-hidden="true" size={22} /></button></label>
+      <div className="form-span order-service-field"><label htmlFor="order-service-trigger">Service</label><input type="hidden" name="serviceId" value={serviceId} required /><button id="order-service-trigger" ref={pickerTrigger} className={`service-picker-trigger ${service ? "selected" : ""}`} type="button" onClick={openPicker} aria-haspopup="dialog" aria-expanded={pickerOpen} aria-controls="order-service-picker"><span>{service ? <><small>{service.id}</small><strong>{service.name}</strong><em>{formatMoney(BigInt(service.rateMinor), "NGN")} per 1,000</em></> : <strong>Search and choose a service</strong>}</span><ChevronDown aria-hidden="true" size={22} /></button></div>
     </div>
     {service ? <section className="service-description" aria-live="polite" aria-busy={detailsStatus === "loading"}><div className="service-description-title"><Info size={20} /><div><span className="eyebrow">Service description</span><h2>{service.name}</h2></div></div>{detailsStatus === "loading" ? <p>Loading service description…</p> : null}{detailsStatus === "error" ? <p role="alert" className="form-error">Detailed service information is temporarily unavailable. Please try again before placing this order.</p> : null}{detailsStatus === "ready" && details ? <><p className="full-service-description">{details.fullDescription}</p>{details.descriptionSource === "generated_fallback" ? <p className="muted"><small>The provider did not supply additional details; this is an explicit factual fallback.</small></p> : null}</> : null}<dl><div><dt>Variant</dt><dd>{service.semantics.variant || "Standard"}</dd></div><div><dt>Target</dt><dd>{service.semantics.target || service.semantics.scope || "General content"}</dd></div><div><dt>Required link</dt><dd>{service.semantics.linkType}</dd></div><div><dt>Rate</dt><dd>{formatMoney(BigInt(service.rateMinor), "NGN")} / 1,000</dd></div><div><dt>Minimum</dt><dd>{service.min.toLocaleString("en-NG")}</dd></div><div><dt>Maximum</dt><dd>{service.max.toLocaleString("en-NG")}</dd></div><div><dt>Refill</dt><dd>{service.refill ? "Available" : "Not included"}</dd></div><div><dt>Cancellation</dt><dd>{service.cancel ? "When eligible" : "Not available"}</dd></div></dl></section> : null}
     <div className="order-step"><span>2</span><div><strong>Order details</strong></div></div>
@@ -87,6 +92,13 @@ export function NewOrderForm({ services, selectedId, action }: { services: Order
     <label className="check-label"><input type="checkbox" name="confirmed" value="yes" required /> <span>I have checked the service, target URL and quantity. I understand that an order may not be changeable after submission.</span></label>
     <button className="btn primary order-submit" disabled={!service || detailsStatus !== "ready" || !validQuantity || pending}><CheckCircle2 size={18} /> {pending ? "Submitting order…" : "Place order"}</button>{service && quantity && !validQuantity ? <p role="alert" className="form-error">Quantity must be between {service.min.toLocaleString("en-NG")} and {service.max.toLocaleString("en-NG")}.</p> : null}
   </form>
-  {pickerOpen ? <div className="service-picker-layer" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPickerOpen(false); }}><section className="service-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="service-picker-title"><header><div><span className="eyebrow">Service catalogue</span><h2 id="service-picker-title">Choose a service</h2></div><button className="icon-button" type="button" onClick={() => setPickerOpen(false)} aria-label="Close service picker"><X /></button></header><div className="service-picker-search"><Search aria-hidden="true" size={20} /><input autoFocus type="search" value={query} onChange={(event) => { const value = event.target.value; setQuery(value); if (value.trim()) setPickerStatus("loading"); else { setPickerItems(services); setPickerTotal(services.length); setPickerStatus("ready"); } }} placeholder="Search service name or ID..." aria-label="Search service name or ID" /></div><p className="service-picker-count">{pickerStatus === "loading" ? "Searching…" : `${pickerTotal.toLocaleString("en-NG")} matching service${pickerTotal === 1 ? "" : "s"}${pickerTotal > pickerItems.length ? ` · showing first ${pickerItems.length}` : ""}`}</p><div className="service-picker-results" aria-live="polite" aria-busy={pickerStatus === "loading"}>{pickerStatus === "error" ? <p role="alert" className="service-picker-message">Search is temporarily unavailable. Please try again.</p> : null}{pickerStatus === "ready" && !pickerItems.length ? <p className="service-picker-message">No matching services. Try fewer words or a Social Booster ID.</p> : null}{pickerItems.map((item) => { const selected = item.id === serviceId; return <button className={`service-picker-result ${selected ? "selected" : ""}`} type="button" key={item.id} onClick={() => chooseService(item)}><span className="service-picker-result-id">{item.id}{selected ? <em><Check size={15} /> Selected</em> : null}</span><strong>{item.name}</strong><span className="service-picker-result-price">{formatMoney(BigInt(item.rateMinor), "NGN")} per 1,000</span><span className="service-picker-result-meta">Min {item.min.toLocaleString("en-NG")} · Max {item.max.toLocaleString("en-NG")} · {item.refill ? "Refill available" : "No refill"}</span></button>; })}</div></section></div> : null}
+    <dialog id="order-service-picker" className="service-picker-layer service-picker-native" ref={picker} aria-labelledby="service-picker-title" onClose={() => { setPickerOpen(false); pickerTrigger.current?.focus(); }} onClick={(event) => { if (event.target === event.currentTarget) picker.current?.close(); }}>
+      {pickerOpen ? <section className="service-picker-dialog">
+        <header><div><span className="eyebrow">Service catalogue</span><h2 id="service-picker-title">Choose a service</h2></div><button className="icon-button" type="button" onClick={() => picker.current?.close()} aria-label="Close service picker"><X aria-hidden="true" /></button></header>
+        <div className="service-picker-search"><Search aria-hidden="true" size={20} /><input ref={pickerSearch} type="search" value={query} onChange={(event) => { const value = event.target.value; setQuery(value); if (value.trim()) setPickerStatus("loading"); else { setPickerItems(services); setPickerTotal(services.length); setPickerStatus("ready"); } }} placeholder="Search service name or ID..." aria-label="Search service name or ID" /></div>
+        <p className="service-picker-count" role="status">{pickerStatus === "loading" ? "Searching…" : `${pickerTotal.toLocaleString("en-NG")} matching service${pickerTotal === 1 ? "" : "s"}${pickerTotal > pickerItems.length ? ` · showing first ${pickerItems.length}` : ""}`}</p>
+        <div className="service-picker-results" aria-busy={pickerStatus === "loading"}>{pickerStatus === "error" ? <p role="alert" className="service-picker-message">Search is temporarily unavailable. Please try again.</p> : null}{pickerStatus === "ready" && !pickerItems.length ? <p className="service-picker-message">No matching services. Try fewer words or a Social Booster ID.</p> : null}{pickerItems.map((item) => { const selected = item.id === serviceId; return <button className={`service-picker-result ${selected ? "selected" : ""}`} type="button" key={item.id} onClick={() => chooseService(item)}><span className="service-picker-result-id">{item.id}{selected ? <em><Check size={15} aria-hidden="true" /> Selected</em> : null}</span><strong>{item.name}</strong><span className="service-picker-result-price">{formatMoney(BigInt(item.rateMinor), "NGN")} per 1,000</span><span className="service-picker-result-meta">Min {item.min.toLocaleString("en-NG")} · Max {item.max.toLocaleString("en-NG")} · {item.refill ? "Refill available" : "No refill"}</span></button>; })}</div>
+      </section> : null}
+    </dialog>
   </div>;
 }

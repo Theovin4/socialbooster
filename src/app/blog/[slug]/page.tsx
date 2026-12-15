@@ -26,7 +26,7 @@ export default async function Post({ params }: { params: Promise<{ slug: string 
   if (!item) notFound();
   const evergreen = (evergreenSlugs as readonly string[]).includes(slug);
   const related = item.related.map((relatedSlug) => [relatedSlug, guides[relatedSlug]] as const).filter((entry) => entry[1]);
-  return <><SiteHeader /><main className="shell" style={{ minHeight: "65vh", padding: "90px 0", maxWidth: 900 }}>
+  return <><SiteHeader skipToMain /><main id="main-content" tabIndex={-1} className="shell" style={{ minHeight: "65vh", padding: "90px 0", maxWidth: 900 }}>
     <Link href="/blog" className="muted">← All guides</Link>
     <p className="eyebrow" style={{ marginTop: 36 }}>{item.category} · Nigeria{evergreen ? " · Evergreen guide" : ""}</p>
     <h1 style={{ fontSize: "clamp(2.6rem,7vw,5rem)", letterSpacing: "-.055em" }}>{item.title}</h1>

@@ -262,7 +262,7 @@ export default async function FinancePage({
           )}
         </section>
       </div>
-      <section className="glass data-table-wrap" style={{ marginTop: 22 }}>
+      <section className="glass data-table-wrap" tabIndex={0} aria-label="Finance reconciliation table" style={{ marginTop: 22 }}>
         <table className="data-table">
           <thead>
             <tr>

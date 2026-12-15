@@ -32,17 +32,25 @@ const faqs = [
 
 export default function Home() {
   const faqSchema = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map((item) => ({ "@type": "Question", name: item.question, acceptedAnswer: { "@type": "Answer", text: item.answer } })) };
-  return <><SiteHeader /><main>
+  return <><SiteHeader skipToMain /><main id="main-content" tabIndex={-1}>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema).replace(/</g, "\\u003c") }} />
-    <section className="shell" style={{ padding: "100px 0 70px", textAlign: "center" }}>
-      <span className="eyebrow">Social media marketing services for Nigeria and Africa</span>
-      <h1 style={{ fontSize: "clamp(3rem,8vw,6.8rem)", lineHeight: .93, letterSpacing: "-.065em", maxWidth: 1100, margin: "22px auto" }}>Build a stronger<br />social presence <span style={{ background: "linear-gradient(90deg,#58dcff,#9d83ff)", WebkitBackgroundClip: "text", color: "transparent" }}>with confidence.</span></h1>
-      <p className="muted" style={{ fontSize: "clamp(1rem,2vw,1.25rem)", lineHeight: 1.6, maxWidth: 720, margin: "24px auto 32px" }}>Professional social media services, flexible payments and live order tracking in one secure platform.</p>
-      <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}><Link className="btn primary" href="/register">Create your free account →</Link><Link className="btn" href="/services">Browse services and prices</Link></div>
-      <form action="/services" className="glass" style={{ maxWidth: 880, margin: "70px auto 0", padding: 12, borderRadius: 18, display: "flex", gap: 10 }}><input className="field" name="q" aria-label="Search social media services" placeholder="Search Instagram, TikTok, YouTube…" /><button className="btn primary">Search services</button></form>
+    <section className="shell home-hero">
+      <div className="home-hero-copy">
+        <span className="eyebrow">Social media marketing services for Nigeria and Africa</span>
+        <h1>Build a stronger social presence <span className="home-hero-accent">with confidence.</span></h1>
+        <p className="muted">Professional social media services, flexible payments and live order tracking in one secure platform.</p>
+        <div className="home-actions"><Link className="btn primary" href="/register">Create your free account</Link><Link className="btn" href="/services">Browse services and prices</Link></div>
+      </div>
+      <form action="/services" className="glass home-search" role="search" aria-label="Service catalogue">
+        <span className="eyebrow">Service catalogue</span>
+        <p className="muted">Find a service and compare prices before you order.</p>
+        <label htmlFor="home-catalogue-search">Search social media services</label>
+        <input id="home-catalogue-search" className="field" type="search" name="q" placeholder="Instagram, TikTok, YouTube…" />
+        <button type="submit" className="btn">Search services</button>
+      </form>
     </section>
-    <section className="shell" style={{ padding: "32px 0 75px" }}><h2 style={{ textAlign: "center", fontSize: 28 }}>Learn how to market on leading social platforms</h2><div style={{ display: "flex", justifyContent: "center", gap: 12, flexWrap: "wrap", marginTop: 22 }}>{platforms.map((platform) => <Link key={platform.name} href={platform.href} className="glass" style={{ padding: "13px 18px", borderRadius: 999, color: "#cbd7ee" }}>{platform.name}</Link>)}</div></section>
-    <section className="shell" style={{ padding: "70px 0" }}><span className="eyebrow">Simple from start to finish</span><h2 style={{ fontSize: "clamp(2.2rem,5vw,4rem)", letterSpacing: "-.05em", maxWidth: 760, margin: "14px 0 36px" }}>Choose confidently. Pay securely. Follow every order.</h2><div className="grid3">{benefits.map((benefit, index) => <article key={benefit.title} className="card glass"><span style={{ color: "#5ddcff", fontWeight: 900 }}>0{index + 1}</span><h3 style={{ fontSize: 22 }}>{benefit.title}</h3><p className="muted" style={{ lineHeight: 1.7 }}>{benefit.text}</p></article>)}</div></section>
+    <section className="shell home-section"><h2>Learn how to market on leading social platforms</h2><div className="home-platforms">{platforms.map((platform) => <Link key={platform.name} href={platform.href} className="btn">{platform.name}</Link>)}</div></section>
+    <section className="shell home-section"><span className="eyebrow">Simple from start to finish</span><h2 className="home-section-title">Choose confidently. Pay securely. Follow every order.</h2><div className="home-steps">{benefits.map((benefit, index) => <article key={benefit.title}><span className="eyebrow" aria-hidden="true">0{index + 1}</span><h3>{benefit.title}</h3><p className="muted">{benefit.text}</p></article>)}</div></section>
     <section className="shell glass" style={{ padding: "clamp(32px,6vw,70px)", borderRadius: 28, textAlign: "center" }}><span className="eyebrow">Built in Lagos, available across supported African markets</span><h2 style={{ fontSize: "clamp(2rem,5vw,3.8rem)", margin: 14 }}>One platform for ambitious African businesses.</h2><p className="muted" style={{ maxWidth: 760, marginInline: "auto", lineHeight: 1.7 }}>Creators, businesses, agencies and resellers can compare services, fund their accounts with available local or cryptocurrency options, and manage orders on any device.</p><Link className="btn primary" style={{ marginTop: 20 }} href="/africa">Explore availability across Africa</Link></section>
     <section className="shell" style={{ padding: "90px 0 20px" }}><span className="eyebrow">Frequently asked questions</span><h2 style={{ fontSize: "clamp(2.2rem,5vw,4rem)", letterSpacing: "-.04em" }}>What customers should know.</h2><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 360px), 1fr))", gap: 18 }}>{faqs.map((item) => <article className="glass card" key={item.question}><h3>{item.question}</h3><p className="muted" style={{ lineHeight: 1.75 }}>{item.answer}</p></article>)}</div><p style={{ marginTop: 24 }}><Link className="btn" href="/faq">Read all frequently asked questions</Link></p></section>
     <section className="shell" style={{ padding: "90px 0 20px", textAlign: "center" }}><h2 style={{ fontSize: "clamp(2.2rem,5vw,4rem)", letterSpacing: "-.04em" }}>Ready to begin?</h2><p className="muted">Compare services and see the exact charge before ordering.</p><Link className="btn primary" href="/register" style={{ marginTop: 20 }}>Create account</Link></section>
