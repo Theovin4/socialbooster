@@ -158,6 +158,42 @@ describe("atomic verified payment credit", () => {
     expect(memory.docs.get("paymentEvents/flutterwave:2111150666")?.status).toBe("processed");
   });
 
+  it("makes no provider request for a reference that belongs to another wallet", async () => {
+    seed();
+    await expect(reconcilePendingFlutterwavePayment("other-user", input.reference)).resolves.toEqual({ credited: false, status: "unknown" });
+    expect(providerMocks.verifyByReference).not.toHaveBeenCalled();
+    expect(memory.docs.get("wallets/user-1")?.availableMinor).toBe(5_000);
+  });
+
+  it("deduplicates concurrent customer lookups without suppressing an independent webhook", async () => {
+    seed();
+    providerMocks.verifyByReference.mockResolvedValue({ id: 2111150666, status: "pending", amount: 200, currency: "NGN", tx_ref: input.reference });
+    await Promise.all([reconcilePendingFlutterwavePayment("user-1", input.reference), reconcilePendingFlutterwavePayment("user-1", input.reference)]);
+    expect(providerMocks.verifyByReference).toHaveBeenCalledTimes(1);
+    await creditVerifiedPayment({ ...input, source: "direct_webhook" });
+    await expect(reconcilePendingFlutterwavePayment("user-1", input.reference)).resolves.toEqual({ credited: true, status: "paid" });
+    expect(memory.docs.get("wallets/user-1")?.availableMinor).toBe(25_000);
+    expect(providerMocks.verifyByReference).toHaveBeenCalledTimes(1);
+  });
+
+  it("never reports a paid intent with missing wallet evidence as successful", async () => {
+    seed();
+    const payment = memory.docs.get(`paymentIntents/${input.reference}`)!;
+    payment.status = "paid";
+    payment.providerTransactionId = input.providerTransactionId;
+    await expect(reconcilePendingFlutterwavePayment("user-1", input.reference)).resolves.toEqual({ credited: false, status: "pending" });
+    expect(providerMocks.verifyByReference).not.toHaveBeenCalled();
+    expect(memory.docs.get("wallets/user-1")?.availableMinor).toBe(5_000);
+  });
+
+  it.each([{ currency: "USD" }, { amount: 199 }, { tx_ref: "flw_other_reference_123456" }])("does not credit a successful provider response with mismatched details (%o)", async (changed) => {
+    seed();
+    providerMocks.verifyByReference.mockResolvedValue({ id: 2111150666, status: "successful", amount: 200, currency: "NGN", tx_ref: input.reference, ...changed });
+    await expect(reconcilePendingFlutterwavePayment("user-1", input.reference)).resolves.toEqual({ credited: false, status: "pending" });
+    expect(memory.docs.get("wallets/user-1")?.availableMinor).toBe(5_000);
+    expect(memory.docs.has("walletLedger/flutterwave:2111150666")).toBe(false);
+  });
+
   it("prevents one provider transaction from crediting two intents or wallets", async () => {
     seed();
     seed("flw_other_reference_123456", "user-2", 20_000);

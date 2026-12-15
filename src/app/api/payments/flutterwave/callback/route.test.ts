@@ -31,4 +31,24 @@ describe("Flutterwave browser callback", () => {
       source: "browser_callback",
     }));
   });
+
+  it.each(["", "&transaction_id=not-a-number", "&transaction_id=0", "&transaction_id=-1"])("preserves the payment reference if the transaction ID is unavailable (%s)", async (suffix) => {
+    const response = await GET(new Request(`https://socialbooster.test/api/payments/flutterwave/callback?status=failed&tx_ref=flw_reference_12345678${suffix}`));
+    expect(response.headers.get("location")).toContain("payment=pending&reference=flw_reference_12345678");
+    expect(mocks.verify).not.toHaveBeenCalled();
+    expect(mocks.credit).not.toHaveBeenCalled();
+  });
+
+  it("does not claim cancellation or verify on a return with no usable reference", async () => {
+    const response = await GET(new Request("https://socialbooster.test/api/payments/flutterwave/callback?transaction_id=123"));
+    expect(new URL(response.headers.get("location")!).search).toBe("");
+    expect(mocks.verify).not.toHaveBeenCalled();
+  });
+
+  it("preserves recovery when verification and the diagnostic write both fail", async () => {
+    mocks.verify.mockRejectedValueOnce(new Error("synthetic provider outage"));
+    const response = await GET(new Request("https://socialbooster.test/api/payments/flutterwave/callback?transaction_id=123&tx_ref=flw_reference_12345678"));
+    expect(response.headers.get("location")).toContain("payment=pending&reference=flw_reference_12345678");
+    expect(mocks.credit).not.toHaveBeenCalled();
+  });
 });

@@ -16,6 +16,7 @@ export type VerifiedPaymentInput = {
   source?: string;
   gatewayDeliveryId?: string;
   gatewayEventId?: string;
+  expectedWalletUserId?: string;
 };
 
 const SAFE_ID = /^[A-Za-z0-9._:@-]{1,200}$/;
@@ -33,6 +34,7 @@ export function validateVerifiedPaymentInput(input: VerifiedPaymentInput) {
 export function assertPaymentIntentMatches(expected: Record<string, unknown>, input: VerifiedPaymentInput) {
   const userId = String(expected.userId || "");
   if (!userId || userId.length > 128) throw new Error("Payment intent owner is invalid");
+  if (input.expectedWalletUserId !== undefined && userId !== input.expectedWalletUserId) throw new Error("Payment intent owner does not match");
   if (expected.provider !== input.provider || Number(expected.amountMinor) !== input.amountMinor || expected.currency !== input.currency) throw new Error("Payment details do not match");
   const boundTransactionId = expected.providerTransactionId ? String(expected.providerTransactionId) : null;
   if (boundTransactionId && boundTransactionId !== input.providerTransactionId) throw new Error("Payment intent is already bound to another provider transaction");
@@ -159,9 +161,9 @@ export async function creditVerifiedPayment(input: VerifiedPaymentInput) {
   return { ...result.expected, userId: result.userId, amountMinor: input.amountMinor, currency: input.currency, duplicate: result.duplicate };
 }
 
-async function creditFlutterwaveVerification(verified: { id: number; status: string; amount: number; currency: string; tx_ref: string }, source: string) {
+async function creditFlutterwaveVerification(verified: { id: number; status: string; amount: number; currency: string; tx_ref: string }, source: string, expectedWalletUserId?: string) {
   if (verified.status !== "successful") throw new Error("Flutterwave has not marked this transaction successful");
-  const expected = await creditVerifiedPayment({ provider: "flutterwave", reference: verified.tx_ref, providerTransactionId: String(verified.id), amountMinor: Number(decimalToMinor(String(verified.amount))), currency: verified.currency, source });
+  const expected = await creditVerifiedPayment({ provider: "flutterwave", reference: verified.tx_ref, providerTransactionId: String(verified.id), amountMinor: Number(decimalToMinor(String(verified.amount))), currency: verified.currency, source, expectedWalletUserId });
   return { transactionId: verified.id, reference: verified.tx_ref, userId: String(expected.userId), amountMinor: Number(expected.amountMinor), currency: String(expected.currency), duplicate: expected.duplicate };
 }
 
@@ -171,13 +173,38 @@ export async function reconcileFlutterwaveTransaction(transactionId: number, sou
 
 export async function reconcilePendingFlutterwavePayment(userId: string, reference: string) {
   if (!SAFE_ID.test(reference)) return { credited: false, status: "invalid" as const };
-  const intent = await adminDb().collection("paymentIntents").doc(reference).get();
-  if (!intent.exists || intent.get("userId") !== userId || intent.get("provider") !== "flutterwave") return { credited: false, status: "unknown" as const };
-  if (intent.get("status") === "paid") return { credited: true, status: "paid" as const };
   try {
+    const db = adminDb(), ref = db.collection("paymentIntents").doc(reference);
+    const attempt = await db.runTransaction(async (tx) => {
+      const intent = await tx.get(ref);
+      if (!intent.exists || intent.get("userId") !== userId || intent.get("provider") !== "flutterwave") return { status: "unknown" as const };
+      if (intent.get("status") === "paid") {
+        const details = intent.data()!;
+        const id = typeof details.providerTransactionId === "string" ? details.providerTransactionId : String(details.providerTransactionId || "");
+        const key = `flutterwave:${id}`;
+        const input: VerifiedPaymentInput = { provider: "flutterwave", reference, providerTransactionId: id, amountMinor: Number(details.amountMinor), currency: String(details.currency) };
+        validateVerifiedPaymentInput(input);
+        const [transaction, ledger] = await Promise.all([
+          tx.get(db.collection("walletTransactions").doc(key)),
+          tx.get(db.collection("walletLedger").doc(key)),
+        ]);
+        if (!transaction.exists || !ledger.exists) throw new Error("Paid payment is missing wallet evidence");
+        assertExistingPaymentEffectMatches(transaction.data()!, input, userId, "transaction");
+        assertExistingPaymentEffectMatches(ledger.data()!, input, userId, "ledger");
+        return { status: "paid" as const };
+      }
+      // An in-flight checkout initialization may still update the intent.
+      if (!["pending", "initialization_failed"].includes(String(intent.get("status")))) return { status: "pending" as const };
+      const now = Date.now();
+      if (now - Number(intent.get("customerLastRecheckAtMs") ?? 0) < 60_000) return { status: "pending" as const };
+      tx.set(ref, { customerLastRecheckAtMs: now }, { merge: true });
+      return { status: "verify" as const };
+    });
+    if (attempt.status === "paid") return { credited: true, status: "paid" as const };
+    if (attempt.status !== "verify") return { credited: false, status: attempt.status };
     const verified = await verifyFlutterwaveTransactionByReference(reference);
-    if (verified.status !== "successful") return { credited: false, status: "pending" as const };
-    await creditFlutterwaveVerification(verified, "customer_return_recovery");
+    if (verified.status !== "successful" || verified.tx_ref !== reference) return { credited: false, status: "pending" as const };
+    await creditFlutterwaveVerification(verified, "customer_return_recovery", userId);
     return { credited: true, status: "paid" as const };
   } catch (error) {
     console.warn("[flutterwave:recovery] payment intent not reconciled", { reference, error: error instanceof Error ? error.message : "Unknown error" });
