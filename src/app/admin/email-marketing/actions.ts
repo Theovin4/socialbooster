@@ -1,137 +1,130 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
-import { FieldValue } from "firebase-admin/firestore";
-import { revalidatePath } from "next/cache";
+import { createHash, randomUUID } from "node:crypto";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
+import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/firebase/session";
 import { adminDb } from "@/lib/firebase/admin";
-import { MARKETING_CAMPAIGN_COLLECTION, isMarketingSegment, isMarketingTemplate, isMarketingTopic, marketingSendingEnabled, type MarketingSegmentId, type MarketingTopicId } from "@/lib/marketing";
-import { marketingSegmentCount } from "@/lib/marketing-admin";
-import { renderMarketingEmail } from "@/lib/marketing-email";
-import { sendBrandedEmail } from "@/lib/email";
-import { cancelResendBroadcast, createResendBroadcastDraft, resendSegmentId, scheduleResendBroadcast } from "@/lib/resend-marketing";
+import { MARKETING_CAMPAIGN_COLLECTION, isMarketingSegment, isMarketingTemplate, isMarketingTopic } from "@/lib/marketing";
+import { reviewAudience } from "@/lib/marketing-admin";
+import { deliverMarketing, inspectMarketingCapacity, marketingTransportReady } from "@/lib/marketing-delivery";
+import { findJourney } from "@/lib/marketing-journeys";
+import { MARKETING_CONTROL, renderCampaignPreview } from "@/lib/marketing-queue";
+import { cancelResendBroadcast } from "@/lib/resend-marketing";
 
+const base = "/admin/email-marketing";
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const draftSchema = z.object({
-  name: z.string().trim().min(3).max(100),
-  templateId: z.string().refine(isMarketingTemplate),
-  segment: z.string().refine(isMarketingSegment),
-  topic: z.string().optional().refine((value) => !value || isMarketingTopic(value)),
-  subject: z.string().trim().min(3).max(120),
-  preheader: z.string().trim().max(180).optional(),
-  heading: z.string().trim().min(3).max(120),
-  body: z.string().trim().min(10).max(2_000),
-  ctaText: z.string().trim().min(2).max(60),
-  ctaUrl: z.string().trim().min(1).max(300),
+  name: z.string().trim().min(3).max(100), templateId: z.string().refine(isMarketingTemplate),
+  segment: z.string().refine(isMarketingSegment), topic: z.string().refine(isMarketingTopic),
+  subject: z.string().trim().max(120).optional(), preheader: z.string().trim().max(180).optional(),
+  heading: z.string().trim().max(120).optional(), body: z.string().trim().max(2_000).optional(),
+  ctaText: z.string().trim().max(60).optional(), ctaUrl: z.string().trim().max(300).optional(),
 });
 
-function validateCampaignSubject(subject: string) {
-  if (/^(re|fwd):/i.test(subject)) throw new Error("Deceptive reply or forward prefixes are not allowed");
-  const letters = subject.replace(/[^a-z]/gi, "");
-  if (letters.length >= 8 && subject === subject.toUpperCase()) throw new Error("All-caps subject lines are not allowed");
-  if (/[!?]{3,}/.test(subject)) throw new Error("Excessive punctuation is not allowed");
-}
-
-async function auditMarketingAction(adminId: string, action: string, campaignId: string, details: Record<string, unknown> = {}) {
-  await adminDb().collection("adminAuditLogs").add({ adminId, action, campaignId, ...details, createdAt: FieldValue.serverTimestamp() });
+function refresh(section: string, notice: string): never {
+  updateTag("marketing-overview");
+  revalidatePath(base, "layout");
+  redirect(`${base}/${section}?notice=${notice}`);
 }
 
 export async function saveCampaignDraft(formData: FormData) {
   const admin = await requireAdmin();
   const parsed = draftSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) redirect("/admin/email-marketing/create?notice=invalid");
-  validateCampaignSubject(parsed.data.subject);
-  const campaignId = randomUUID();
-  const recipientCount = await marketingSegmentCount(parsed.data.segment);
-  const rendered = renderMarketingEmail({ ...parsed.data, campaignId });
-  await adminDb().collection(MARKETING_CAMPAIGN_COLLECTION).doc(campaignId).create({
-    ...parsed.data,
-    subject: rendered.subject,
-    preheader: rendered.preheader,
-    ctaUrl: rendered.ctaUrl,
-    recipientCount,
-    status: "draft",
-    sendingEnabledAtCreation: marketingSendingEnabled(),
-    createdBy: admin.uid,
-    createdAt: FieldValue.serverTimestamp(),
-    updatedAt: FieldValue.serverTimestamp(),
+  if (!parsed.success) refresh("create", "invalid-content");
+  const d = parsed.data;
+  const suppliedId = String(formData.get("id") || ""), id = suppliedId || randomUUID();
+  if (!uuid.test(id)) refresh("create", "invalid-campaign");
+  const subject = d.subject || "";
+  if (/^(?:re|fwd):/i.test(subject) || /[!?]{3,}|[\r\n\x00-\x1f]/.test(subject) || (subject.replace(/[^a-z]/gi, "").length >= 8 && subject === subject.toUpperCase())) refresh("create", "invalid-subject");
+  let ctaUrl;
+  try { ctaUrl = renderCampaignPreview({ ...d, campaignId: id }).ctaUrl; } catch { refresh("create", "invalid-link"); }
+  const audience = await reviewAudience(d.segment, d.topic);
+  const db = adminDb(), ref = db.collection(MARKETING_CAMPAIGN_COLLECTION).doc(id);
+  const saved = await db.runTransaction(async (tx) => {
+    const existing = await tx.get(ref);
+    if (suppliedId && (!existing.exists || existing.get("status") !== "draft" || existing.get("providerBroadcastId"))) return false;
+    const content = { ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)), ctaUrl, recipientCount: audience.count, audienceEstimated: audience.estimated, deliveryEngine: "queue-v1", status: "draft", updatedAt: FieldValue.serverTimestamp() };
+    if (suppliedId) tx.update(ref, content);
+    else tx.create(ref, { ...content, createdBy: admin.uid, createdAt: FieldValue.serverTimestamp() });
+    tx.create(db.collection("adminAuditLogs").doc(), { adminId: admin.uid, action: suppliedId ? "marketing_draft_updated" : "marketing_draft_created", campaignId: id, createdAt: FieldValue.serverTimestamp() });
+    return true;
   });
-  await auditMarketingAction(admin.uid, "marketing_campaign_created", campaignId, { segment: parsed.data.segment, templateId: parsed.data.templateId });
-  revalidatePath("/admin/email-marketing");
-  redirect(`/admin/email-marketing/campaigns?notice=draft-created&id=${campaignId}`);
+  if (!saved) refresh("campaigns", "draft-locked");
+  updateTag("marketing-overview");
+  redirect(`${base}/campaigns?id=${id}&notice=draft-saved`);
 }
 
-export async function createProviderDraft(formData: FormData) {
+export async function scheduleCampaign(form: FormData) {
   const admin = await requireAdmin();
-  const id = String(formData.get("id") || "");
-  if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("Invalid campaign reference");
-  const ref = adminDb().collection(MARKETING_CAMPAIGN_COLLECTION).doc(id), snapshot = await ref.get();
-  if (!snapshot.exists || snapshot.get("status") !== "draft") throw new Error("Campaign draft not found");
-  const segment = String(snapshot.get("segment")) as MarketingSegmentId;
-  if (!resendSegmentId(segment)) throw new Error(`The Resend segment for ${segment.replaceAll("_", " ")} is not configured`);
-  const rendered = renderMarketingEmail({
-    campaignId: id,
-    templateId: snapshot.get("templateId"),
-    subject: snapshot.get("subject"),
-    preheader: snapshot.get("preheader"),
-    heading: snapshot.get("heading"),
-    body: snapshot.get("body"),
-    ctaText: snapshot.get("ctaText"),
-    ctaUrl: snapshot.get("ctaUrl"),
+  const id = String(form.get("id") || ""), local = String(form.get("scheduledAt") || "");
+  const scheduled = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(local) ? Date.parse(`${local}+01:00`) : NaN;
+  if (!uuid.test(id) || !Number.isFinite(scheduled) || scheduled < Date.now() + 10 * 60_000 || scheduled > Date.now() + 90 * 86_400_000 || form.get("confirmed") !== "yes") refresh("campaigns", "review-schedule");
+  const db = adminDb(), ref = db.collection(MARKETING_CAMPAIGN_COLLECTION).doc(id);
+  const draft = await ref.get(), segment = draft.get("segment"), topic = draft.get("topic");
+  if (!isMarketingSegment(segment) || !isMarketingTopic(topic)) refresh("campaigns", "invalid-audience");
+  const audience = await reviewAudience(segment, topic);
+  if (!audience.count && !audience.estimated) refresh("campaigns", "audience-empty");
+  const scheduledOk = await db.runTransaction(async (tx) => {
+    const c = await tx.get(ref);
+    if (c.get("status") !== "draft" || c.get("providerBroadcastId") || c.get("deliveryEngine") !== "queue-v1" || !c.updateTime?.isEqual(draft.updateTime!)) return false;
+    tx.update(ref, { status: "queue_scheduled", scheduledAt: Timestamp.fromMillis(scheduled), recurring: c.get("templateId") === "newsletter" && form.get("weekly") === "yes" ? "weekly" : null, cursor: null, recipientCount: audience.count, audienceEstimated: audience.estimated, updatedAt: FieldValue.serverTimestamp(), scheduledBy: admin.uid });
+    tx.create(db.collection("adminAuditLogs").doc(), { adminId: admin.uid, action: "marketing_queue_scheduled", campaignId: id, createdAt: FieldValue.serverTimestamp() });
+    return true;
   });
-  const result = await createResendBroadcastDraft({ name: snapshot.get("name"), subject: rendered.subject, preheader: rendered.preheader, html: rendered.html, segment, topic: (snapshot.get("topic") || undefined) as MarketingTopicId | undefined, idempotencyKey: `marketing-broadcast-draft-${id}` });
-  await ref.set({ providerBroadcastId: result.id, providerDraftCreatedBy: admin.uid, providerDraftCreatedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-  await auditMarketingAction(admin.uid, "marketing_provider_draft_created", id, { segment });
-  revalidatePath("/admin/email-marketing/campaigns");
-  redirect("/admin/email-marketing/campaigns?notice=provider-draft-created");
+  refresh("campaigns", scheduledOk ? "scheduled-pending-delivery-gates" : "draft-changed");
 }
 
-export async function cancelCampaign(formData: FormData) {
+export async function cancelCampaign(form: FormData) {
   const admin = await requireAdmin();
-  const id = String(formData.get("id") || "");
-  if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("Invalid campaign reference");
-  const ref = adminDb().collection(MARKETING_CAMPAIGN_COLLECTION).doc(id), snapshot = await ref.get();
-  if (!snapshot.exists || snapshot.get("status") === "sent") throw new Error("Campaign cannot be cancelled");
-  const providerId = String(snapshot.get("providerBroadcastId") || "");
-  if (providerId && snapshot.get("status") === "scheduled") await cancelResendBroadcast(providerId);
-  await ref.set({ status: "cancelled", cancelledBy: admin.uid, cancelledAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-  await auditMarketingAction(admin.uid, "marketing_campaign_cancelled", id);
-  revalidatePath("/admin/email-marketing/campaigns");
+  const id = String(form.get("id") || "");
+  if (!uuid.test(id)) refresh("campaigns", "invalid-campaign");
+  const db = adminDb(), ref = db.collection(MARKETING_CAMPAIGN_COLLECTION).doc(id), existing = await ref.get();
+  if (!existing.exists || existing.get("status") === "sent") refresh("campaigns", "cannot-cancel");
+  if (existing.get("providerBroadcastId") && existing.get("status") === "scheduled") {
+    if (!await cancelResendBroadcast(String(existing.get("providerBroadcastId"))).then(() => true, () => false)) refresh("campaigns", "legacy-cancel-in-resend");
+  }
+  const batch = db.batch();
+  batch.update(ref, { status: "cancelled", cancelledBy: admin.uid, updatedAt: FieldValue.serverTimestamp() });
+  batch.create(db.collection("adminAuditLogs").doc(), { adminId: admin.uid, action: "marketing_campaign_cancelled", campaignId: id, createdAt: FieldValue.serverTimestamp() });
+  await batch.commit();
+  refresh("campaigns", "cancelled");
 }
 
-export async function scheduleCampaign(formData: FormData) {
+export async function updateMarketingControl(form: FormData) {
   const admin = await requireAdmin();
-  if (!marketingSendingEnabled()) throw new Error("Production marketing sends are disabled");
-  if (formData.get("confirmed") !== "yes") throw new Error("Explicit scheduling confirmation is required");
-  const id = String(formData.get("id") || ""), scheduled = new Date(String(formData.get("scheduledAt") || ""));
-  if (!/^[0-9a-f-]{36}$/.test(id) || Number.isNaN(scheduled.getTime()) || scheduled.getTime() < Date.now() + 10 * 60_000) throw new Error("Choose a valid schedule at least ten minutes in the future");
-  const db = adminDb(), ref = db.collection(MARKETING_CAMPAIGN_COLLECTION).doc(id), snapshot = await ref.get();
-  if (!snapshot.exists || snapshot.get("status") !== "draft" || !snapshot.get("providerBroadcastId")) throw new Error("A reviewed provider draft is required");
-  const segment = String(snapshot.get("segment")) as MarketingSegmentId;
-  if (!resendSegmentId(segment)) throw new Error("The selected Resend segment is not configured");
-  const recent = await db.collection(MARKETING_CAMPAIGN_COLLECTION).where("status", "==", "scheduled").where("scheduledAt", ">=", new Date(Date.now() - 86_400_000)).limit(1).get();
-  if (!recent.empty) throw new Error("The campaign frequency cap allows only one scheduled broadcast per 24 hours");
-  const recipientCount = await marketingSegmentCount(segment);
-  if (recipientCount <= 0) throw new Error("The eligible audience is empty");
-  if (recipientCount >= 1_000 && formData.get("largeConfirmed") !== "yes") throw new Error("Large campaigns require the additional audience confirmation");
-  await scheduleResendBroadcast(String(snapshot.get("providerBroadcastId")), scheduled.toISOString());
-  await ref.set({ status: "scheduled", scheduledAt: scheduled, scheduledBy: admin.uid, recipientCountAtSchedule: recipientCount, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-  await auditMarketingAction(admin.uid, "marketing_campaign_scheduled", id, { segment, recipientCount, scheduledAt: scheduled });
-  revalidatePath("/admin/email-marketing/campaigns");
-  redirect("/admin/email-marketing/campaigns?notice=scheduled");
+  const mode = String(form.get("mode") || ""), journey = findJourney(form.get("journey"));
+  if (!["pause", "resume", "journey_on", "journey_off"].includes(mode) || (mode.startsWith("journey") && !journey)) refresh("automations", "invalid-control");
+  if (mode === "resume") {
+    if (form.get("confirmed") !== "yes" || !marketingTransportReady()) refresh("automations", "delivery-gates-closed");
+    const capacity = await inspectMarketingCapacity();
+    if (!capacity.domainVerified || !capacity.quota?.available) refresh("automations", "sender-or-capacity-unverified");
+  }
+  if (mode === "journey_on" && form.get("confirmed") !== "yes") refresh("automations", "journey-review-required");
+  const db = adminDb(), batch = db.batch();
+  const change = mode.startsWith("journey_") && journey ? { journeys: { [journey.id]: mode === "journey_on" } } : { enabled: mode === "resume" };
+  batch.set(db.doc(MARKETING_CONTROL), { ...change, updatedAt: FieldValue.serverTimestamp(), updatedBy: admin.uid }, { merge: true });
+  batch.create(db.collection("adminAuditLogs").doc(), { adminId: admin.uid, action: `marketing_${mode}`, journey: journey?.id || null, createdAt: FieldValue.serverTimestamp() });
+  await batch.commit();
+  refresh("automations", "controls-saved");
 }
 
-export async function sendCampaignTest(formData: FormData) {
+export async function sendCampaignTest(form: FormData) {
   const admin = await requireAdmin();
-  const id = String(formData.get("id") || ""), recipient = String(formData.get("recipient") || "").trim().toLowerCase();
-  const allowed = new Set((process.env.EMAIL_TEST_RECIPIENTS || "").split(",").map((item) => item.trim().toLowerCase()).filter(Boolean));
-  if (!allowed.has(recipient)) throw new Error("That address is not in the approved test-recipient list");
-  const snapshot = await adminDb().collection(MARKETING_CAMPAIGN_COLLECTION).doc(id).get();
-  if (!snapshot.exists) throw new Error("Campaign draft not found");
-  const rendered = renderMarketingEmail({ campaignId: id, templateId: snapshot.get("templateId"), subject: snapshot.get("subject"), preheader: snapshot.get("preheader"), heading: snapshot.get("heading"), body: snapshot.get("body"), ctaText: snapshot.get("ctaText"), ctaUrl: snapshot.get("ctaUrl") });
-  await sendBrandedEmail({ to: recipient, subject: `[TEST] ${rendered.subject}`, html: rendered.html.replaceAll("{{{FIRST_NAME|there}}}", "Admin").replaceAll("{{{RESEND_UNSUBSCRIBE_URL}}}", `${process.env.NEXT_PUBLIC_APP_URL || "https://www.socialbooster.net.ng"}/dashboard/preferences`), idempotencyKey: `campaign-test-${id}-${recipient}` });
-  await snapshot.ref.set({ lastTestRecipient: recipient, lastTestSentAt: FieldValue.serverTimestamp() }, { merge: true });
-  await auditMarketingAction(admin.uid, "marketing_test_sent", id, { recipientDomain: recipient.split("@")[1] || null });
-  revalidatePath("/admin/email-marketing/campaigns");
+  const id = String(form.get("id") || ""), recipient = String(form.get("recipient") || "").trim().toLowerCase();
+  const allowed = new Set((process.env.EMAIL_TEST_RECIPIENTS || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean));
+  if (!uuid.test(id) || !allowed.has(recipient) || !marketingTransportReady()) refresh("campaigns", "test-not-approved-or-configured");
+  const db = adminDb(), draft = await db.collection(MARKETING_CAMPAIGN_COLLECTION).doc(id).get();
+  if (!draft.exists || !isMarketingTemplate(draft.get("templateId"))) refresh("campaigns", "draft-unavailable");
+  const capacity = await inspectMarketingCapacity();
+  if (!capacity.domainVerified || !capacity.quota?.available) refresh("campaigns", "sender-or-capacity-unverified");
+  const digest = createHash("sha256").update(`${recipient}/${new Date().toISOString().slice(0, 10)}`).digest("hex");
+  const slot = db.collection("marketingTestSlots").doc(digest);
+  if (!await slot.create({ createdAt: FieldValue.serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + 2 * 86_400_000) }).then(() => true, () => false)) refresh("campaigns", "test-already-attempted-today");
+  const rendered = renderCampaignPreview({ ...(draft.data() || {}), templateId: draft.get("templateId"), campaignId: `test-${id}` });
+  const outcome = await deliverMarketing({ ...rendered, subject: `[TEST] ${rendered.subject}`, key: `sb-marketing-test-${digest}`, to: recipient });
+  await db.collection("adminAuditLogs").add({ adminId: admin.uid, campaignId: id, action: outcome.ok ? "marketing_test_accepted" : "marketing_test_failed", createdAt: FieldValue.serverTimestamp() });
+  refresh("campaigns", outcome.ok ? "test-accepted" : "test-not-sent");
 }

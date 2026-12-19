@@ -11,6 +11,10 @@
     {
       "path": "/api/cron/activations",
       "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/cron/marketing",
+      "schedule": "15 9 * * *"
     }
   ]
 }

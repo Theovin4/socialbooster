@@ -1,8 +1,10 @@
 import { FieldValue, Timestamp, type Transaction } from "firebase-admin/firestore";
+import { createHash } from "node:crypto";
 import type { DecodedIdToken } from "firebase-admin/auth";
 import { adminAuth, adminDb } from "./firebase/admin";
 import { MARKETING_PROFILE_COLLECTION, marketingSegmentMemberships, normalizeEmail, type MarketingTopicId } from "./marketing";
-import { synchronizeMarketingContact, synchronizeMarketingSegments, synchronizeMarketingTopics } from "./resend-marketing";
+import { synchronizeMarketingSegments } from "./resend-marketing";
+import { countVerifiedEmailConversion } from "./marketing-events";
 import { normalizeAcquisitionTouch, unattributedTouch, type GrowthContext } from "./acquisition";
 import { recordAcquisitionCompletedOrder } from "./growth-server";
 import { evaluateReferralReward, referralRewardRules } from "./referrals";
@@ -49,39 +51,41 @@ export async function setMarketingPreference(userId: string, subscribed: boolean
   const user = await adminAuth().getUser(userId);
   if (!user.email) throw new Error("This account has no email address");
   const ref = db.collection(MARKETING_PROFILE_COLLECTION).doc(userId);
-  const profile = await ref.get();
-  const emailStatus = String(profile.get("emailStatus") || "active");
-  const blocked = ["bounced", "complained", "suppressed"].includes(emailStatus);
-  const eligible = subscribed && !blocked;
-  await ref.set({
+  const eligible = await db.runTransaction(async (transaction) => {
+    const profile = await transaction.get(ref);
+    const addressRef = db.collection("marketingAddressOptOuts").doc(createHash("sha256").update(JSON.stringify([normalizeEmail(user.email!)])).digest("hex"));
+    const address = await transaction.get(addressRef);
+    const emailStatus = String(profile.get("emailStatus") || "active");
+    const blocked = ["bounced", "complained", "suppressed"].includes(emailStatus) || address.get("permanent") === true;
+    const consented = subscribed && user.emailVerified && !user.disabled && user.customClaims?.admin !== true;
+    if (!subscribed && !blocked) transaction.set(addressRef, { optedOutAt: FieldValue.serverTimestamp() });
+    if (consented && !blocked && address.exists) transaction.delete(addressRef);
+    transaction.set(ref, {
     userId,
-    email: normalizeEmail(user.email),
+    email: normalizeEmail(user.email!),
     firstName: profile.get("firstName") || user.displayName?.trim().split(/\s+/)[0] || null,
-    marketingConsent: subscribed,
-    marketingEligible: eligible,
-    marketingStatus: subscribed ? (blocked ? "suppressed" : "active") : "unsubscribed",
+    marketingConsent: consented,
+    marketingEligible: consented && !blocked,
+    marketingStatus: blocked ? "suppressed" : consented ? "active" : "unsubscribed",
+    emailStatus,
     consentSource: source,
     consentRecordedAt: profile.get("consentRecordedAt") || FieldValue.serverTimestamp(),
     consentUpdatedAt: FieldValue.serverTimestamp(),
-    topicPreferences: topics,
+    topicPreferences: Object.fromEntries(Object.entries(topics).map(([key, enabled]) => [key, consented && enabled === true])),
     updatedAt: FieldValue.serverTimestamp(),
-  }, { merge: true });
-  try {
-    await synchronizeMarketingContact({ email: user.email, firstName: profile.get("firstName") || user.displayName?.trim().split(/\s+/)[0], subscribed: eligible });
-    const current = (await ref.get()).data() || {};
-    await synchronizeMarketingSegments(user.email, marketingSegmentMemberships(current));
-    if (eligible) await synchronizeMarketingTopics(user.email, topics);
-    await ref.set({ providerSyncStatus: "synchronized", providerSyncedAt: FieldValue.serverTimestamp() }, { merge: true });
-  } catch (error) {
-    await ref.set({ providerSyncStatus: "attention_required", providerSyncError: error instanceof Error ? error.message.slice(0, 300) : "Provider sync failed", marketingEligible: subscribed ? false : eligible, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-    if (subscribed) throw new Error("Your preference was saved, but email delivery is not available yet. Marketing messages will remain paused.");
-  }
-  return { subscribed, eligible };
+    }, { merge: true });
+    return consented && !blocked;
+  });
+  // Firestore is authoritative for the queue; no bulk contact membership is used for delivery.
+  return { subscribed: eligible, eligible };
 }
 
 export async function recordFundingMarketing(userId: string, method: "card" | "bank_transfer" | "crypto") {
   const flags = method === "crypto" ? { hasUsedCrypto: true } : method === "bank_transfer" ? { hasUsedBankTransfer: true } : { hasUsedCard: true };
-  await adminDb().collection(MARKETING_PROFILE_COLLECTION).doc(userId).set({ walletFunded: true, lastPaymentMethod: method, lastFundedAt: FieldValue.serverTimestamp(), ...flags, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  const ref = adminDb().collection(MARKETING_PROFILE_COLLECTION).doc(userId);
+  const at = Timestamp.now();
+  await ref.set({ walletFunded: true, lastPaymentMethod: method, lastFundedAt: at, ...flags, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  if (process.env.MARKETING_QUEUE_ENABLED === "true") await ref.get().then((snapshot) => countVerifiedEmailConversion(userId, snapshot.data() || {}, "deposit", `${userId}/${at.toMillis()}`)).catch(() => undefined);
   await synchronizeProfileMembership(userId);
 }
 
@@ -174,13 +178,17 @@ export async function recordCompletedOrderMarketing(orderId: string) {
         updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
     }
-    return userId;
+    return { userId, repeat: !firstOrder, profile: profile.data() || {} };
   });
-  if (appliedUserId) await synchronizeProfileMembership(appliedUserId);
+  if (appliedUserId) {
+    if (appliedUserId.repeat && process.env.MARKETING_QUEUE_ENABLED === "true") await countVerifiedEmailConversion(appliedUserId.userId, appliedUserId.profile, "repeat_order", orderId).catch(() => undefined);
+    await synchronizeProfileMembership(appliedUserId.userId);
+  }
   return Boolean(appliedUserId);
 }
 
 export async function synchronizeProfileMembership(userId: string) {
+  if (process.env.RESEND_LEGACY_SEGMENT_SYNC !== "true") return;
   const profile = await adminDb().collection(MARKETING_PROFILE_COLLECTION).doc(userId).get();
   if (!profile.exists || !profile.get("email")) return;
   const memberships = marketingSegmentMemberships(profile.data() || {});
