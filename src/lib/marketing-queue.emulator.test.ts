@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { adminAuth, adminDb } from "./firebase/admin";
 import { applyMarketingEvent, clickMarketingEmail, countVerifiedEmailConversion } from "./marketing-events";
 import { MARKETING_CONTROL, runMarketingQueue, unsubscribeMarketing } from "./marketing-queue";
+import { CREATIVE_RELEASE, creativeRevision } from "./marketing-template-store";
 import { GET as runRoute } from "../app/api/cron/marketing/route";
 import { GET as confirmUnsubscribe } from "../app/email/unsubscribe/[token]/route";
 
@@ -25,6 +26,8 @@ it.skipIf(!safe)("schedules and delivers one synthetic recipient, deduplicates, 
   const eligible = { email: auth.email, firstName: "Synthetic", marketingConsent: true, marketingEligible: true, emailStatus: "active", marketingStatus: "active", topicPreferences: { guides: true }, createdAt: Timestamp.fromMillis(now - 8 * day), walletFunded: true, completedOrderCount: 0 };
   await profile.set(eligible);
   await db.doc(MARKETING_CONTROL).set({ enabled: true, journeys: { reactivate_7: true } });
+  expect(await runMarketingQueue(Date.now(), { deliver: vi.fn(), capacity: vi.fn() })).toMatchObject({ state: "paused_or_busy" });
+  await db.doc(MARKETING_CONTROL).set({ creativeRelease: CREATIVE_RELEASE, reviewedCreatives: { reactivate_7: creativeRevision("reactivation") } }, { merge: true });
   const deliver = vi.fn(async () => ({ ok: true as const, id: randomUUID() }));
   const capacity = vi.fn(async () => ({ domainVerified: true, quota: { available: 1, dailyUsed: 10, dailyLimit: 100, monthlyUsed: 20, monthlyLimit: 3000 } }));
   const sandbox = { deliver, capacity };
@@ -52,7 +55,7 @@ it.skipIf(!safe)("schedules and delivers one synthetic recipient, deduplicates, 
   await applyMarketingEvent("email.delivered", "fixture-event2", { email_id: providerId });
   expect((await metrics.get()).get("delivered")).toBe(1);
   const id = randomUUID(), campaign = db.collection("marketingCampaigns").doc(id);
-  await campaign.set({ status: "queue_scheduled", deliveryEngine: "queue-v1", scheduledAt: Timestamp.fromMillis(Date.now() - 1), topic: "guides", segment: "eligible", templateId: "education" });
+  await campaign.set({ status: "queue_scheduled", deliveryEngine: "queue-v1", scheduledAt: Timestamp.fromMillis(Date.now() - 1), topic: "guides", segment: "eligible", templateId: "education", creativeRevision: creativeRevision("education") });
   await runMarketingQueue(Date.now(), sandbox);
   expect((await campaign.get()).get("status")).toBe("queued");
   await unsubscribeMarketing(send.unsubscribe.split("/").at(-1)!);

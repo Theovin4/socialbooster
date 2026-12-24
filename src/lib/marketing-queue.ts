@@ -7,8 +7,9 @@ import { renderMarketingEmail } from "./marketing-email";
 import { customerJourneys, dateMs, eligibleForSegment, findJourney, frequencyReservation, JOURNEY_SCAN_LIMIT, journeyOccurrence, MARKETING_SEND_BATCH, permitsTopic, sendRetry } from "./marketing-journeys";
 import { deliverMarketing, inspectMarketingCapacity, marketingTransportReady } from "./marketing-delivery";
 import { marketingSegmentQuery } from "./marketing-admin";
+import { CREATIVE_RELEASE, creativeRevision, loadCreative, MARKETING_CONTROL } from "./marketing-template-store";
 
-export const MARKETING_CONTROL = "marketingSettings/delivery";
+export { MARKETING_CONTROL };
 const queue = "marketingDeliveryQueue", messages = "marketingDeliveryMessages";
 const day = 86_400_000, minute = 60_000;
 const app = "https://www.socialbooster.net.ng";
@@ -99,12 +100,22 @@ async function prepare(db: Firestore, docId: string, now: number) {
   return db.runTransaction(async (tx) => {
     const [job, ctrl] = await Promise.all([tx.get(ref), tx.get(db.doc(MARKETING_CONTROL))]);
     const j = job.data();
-    if (!j || dateMs(j.wakeAt) > now || !["pending", "sending"].includes(j.status) || ctrl.get("enabled") !== true) return null;
+    if (!j || dateMs(j.wakeAt) > now || !["pending", "sending"].includes(j.status) || ctrl.get("enabled") !== true || ctrl.get("creativeRelease") !== CREATIVE_RELEASE) return null;
     const campaign = j.kind === "manual" ? await tx.get(db.collection(MARKETING_CAMPAIGN_COLLECTION).doc(j.campaignId)) : null;
     const profileRef = db.collection(MARKETING_PROFILE_COLLECTION).doc(j.userId);
     const profile = (await tx.get(profileRef)).data() || {};
     const journey = findJourney(j.journey);
     const c = campaign?.data();
+    const templateId = journey?.templateId || c?.templateId;
+    if (!isMarketingTemplate(templateId)) return null;
+    const creative = journey ? await loadCreative(db, templateId, tx) : null;
+    let revision: string;
+    try { revision = creative?.revision || creativeRevision(templateId, c); } catch { return null; }
+    const reviewed = journey ? ctrl.get(`reviewedCreatives.${journey.id}`) === revision : c?.creativeRevision === revision;
+    if (!reviewed) {
+      tx.update(ref, { wakeAt: stamp(now + day), reason: "awaiting_creative_review" });
+      return null;
+    }
     const needsWallet = c?.segment === "wallet_available" || ["first_deposit", "first_order", "funded_wallet"].includes(j.journey);
     const wallet = needsWallet ? await tx.get(db.collection("wallets").doc(j.userId)) : null;
     const available = wallet?.get("currency") === "NGN" ? Number(wallet.get("availableMinor") || 0) : 0;
@@ -127,12 +138,11 @@ async function prepare(db: Firestore, docId: string, now: number) {
     const token = typeof j.unsubscribeToken === "string" ? j.unsubscribeToken : randomUUID();
     const clickToken = typeof j.clickToken === "string" ? j.clickToken : randomUUID();
     const firstName = String(j.firstName ?? profile.firstName ?? "").slice(0, 60);
-    const templateId = journey?.templateId || c?.templateId;
-    if (!isMarketingTemplate(templateId)) return stop("template_unavailable");
+    if (j.creativeRevision && j.creativeRevision !== revision) return stop("creative_changed_after_attempt");
     tx.set(frequency, { history: limit.recent, expiresAt: stamp(now + 8 * day) });
     if (!j.unsubscribeToken) tx.create(db.collection("marketingUnsubscribe").doc(token), { userId: j.userId, emailKey: key(email), campaignId: j.campaignId, expiresAt: stamp(now + 365 * day) });
-    tx.update(ref, { status: "sending", attempts: attempts + 1, firstAttemptAt: stamp(firstAttemptAt), firstName, unsubscribeToken: token, clickToken, emailKey: key(email), wakeAt: stamp(now + 5 * minute) });
-    return { ...j, email, firstName, token, clickToken, firstAttemptAt, attempts: attempts + 1, templateId, c } as DocumentData & { email: string; firstName: string; token: string; clickToken: string; firstAttemptAt: number; attempts: number; templateId: typeof templateId };
+    tx.update(ref, { status: "sending", attempts: attempts + 1, firstAttemptAt: stamp(firstAttemptAt), firstName, unsubscribeToken: token, clickToken, emailKey: key(email), creativeRevision: revision, wakeAt: stamp(now + 5 * minute) });
+    return { ...j, email, firstName, token, clickToken, firstAttemptAt, attempts: attempts + 1, templateId, c, revision, content: creative?.template || c } as DocumentData & { email: string; firstName: string; token: string; clickToken: string; firstAttemptAt: number; attempts: number; templateId: typeof templateId };
   });
 }
 
@@ -150,12 +160,12 @@ async function sendPrepared(db: Firestore, docId: string, now: number, deliver: 
   const [ctrl, profile, currentCampaign, addressOptOut] = await Promise.all([db.doc(MARKETING_CONTROL).get(), db.collection(MARKETING_PROFILE_COLLECTION).doc(user.uid).get(), prepared.kind === "manual" ? db.collection(MARKETING_CAMPAIGN_COLLECTION).doc(prepared.campaignId).get() : null, db.collection("marketingAddressOptOuts").doc(key(prepared.email)).get()]);
   const journey = findJourney(prepared.journey);
   const topic = journey?.topic || prepared.c?.topic;
-  if (ctrl.get("enabled") !== true) { await ref.update({ status: "pending", wakeAt: stamp(now + minute) }); return "skipped"; }
-  if (addressOptOut.exists || !isMarketingTopic(topic) || !permitsTopic(profile.data() || {}, topic) || profile.get("email") !== prepared.email || (journey && ctrl.get("journeys")?.[journey.id] !== true) || currentCampaign?.get("status") === "cancelled") {
+  if (ctrl.get("enabled") !== true || ctrl.get("creativeRelease") !== CREATIVE_RELEASE) { await ref.update({ status: "pending", wakeAt: stamp(now + minute) }); return "skipped"; }
+  if (addressOptOut.exists || !isMarketingTopic(topic) || !permitsTopic(profile.data() || {}, topic) || profile.get("email") !== prepared.email || (journey && (ctrl.get("journeys")?.[journey.id] !== true || ctrl.get(`reviewedCreatives.${journey.id}`) !== prepared.revision)) || (currentCampaign && (currentCampaign.get("status") === "cancelled" || currentCampaign.get("creativeRevision") !== prepared.revision))) {
     await ref.update({ status: "skipped", reason: "stopped_before_delivery", wakeAt: FieldValue.delete(), firstName: FieldValue.delete(), finishedAt: stamp(now) }); return "skipped";
   }
   const unsubscribe = `${app}/email/unsubscribe/${prepared.token}`;
-  const result = renderMarketingEmail({ ...prepared.c, templateId: prepared.templateId, campaignId: prepared.campaignId, firstName: prepared.firstName, unsubscribeUrl: unsubscribe, clickUrl: `${app}/email/click/${prepared.clickToken}` });
+  const result = renderMarketingEmail({ ...prepared.content, templateId: prepared.templateId, campaignId: prepared.campaignId, firstName: prepared.firstName, unsubscribeUrl: unsubscribe, clickUrl: `${app}/email/click/${prepared.clickToken}` });
   const sent = await deliver({ ...result, to: prepared.email, key: `sb-marketing-${docId}`, unsubscribe });
   if (sent.ok) {
     const batch = db.batch();
@@ -180,7 +190,7 @@ export async function runMarketingQueue(now = Date.now(), sandbox?: { deliver: t
   const lock = db.doc("marketingSettings/lease"), owner = randomUUID();
   const settings = await db.runTransaction(async (tx) => {
     const [l, c] = await Promise.all([tx.get(lock), tx.get(control)]);
-    if (c.get("enabled") !== true || dateMs(l.get("until")) > now) return null;
+    if (c.get("enabled") !== true || c.get("creativeRelease") !== CREATIVE_RELEASE || dateMs(l.get("until")) > now) return null;
     tx.set(lock, { owner, until: stamp(now + 2 * minute) });
     return c.data()!;
   });
@@ -220,6 +230,6 @@ export async function unsubscribeMarketing(token: string) {
   });
 }
 
-export function renderCampaignPreview(input: Parameters<typeof renderMarketingEmail>[0]) {
-  return renderMarketingEmail({ ...input, firstName: "Preview", unsubscribeUrl: logoPreviewUnsubscribe });
+export function renderCampaignPreview(input: Parameters<typeof renderMarketingEmail>[0], localAssets = true) {
+  return renderMarketingEmail({ ...input, firstName: "Preview", unsubscribeUrl: logoPreviewUnsubscribe, previewAssets: localAssets });
 }

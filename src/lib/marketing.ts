@@ -1,3 +1,5 @@
+import { approvedCreative } from "./marketing-creative";
+
 export type MarketingStatus = "active" | "unsubscribed" | "suppressed";
 export type EmailHealth = "active" | "bounced" | "complained" | "suppressed";
 export type CampaignStatus = "draft" | "scheduled" | "cancelled" | "sent";
@@ -40,32 +42,33 @@ export const marketingSegments = [
 
 export type MarketingSegmentId = (typeof marketingSegments)[number]["id"];
 
-export const marketingTemplates = [
-  { id: "announcement", name: "Announcement", subject: "An update from Social Booster", preheader: "A concise update about your Social Booster account and services.", heading: "A useful update", body: "We have an update that may help you plan your next campaign.", ctaText: "Open Social Booster", ctaUrl: "/dashboard" },
-  { id: "welcome", name: "Welcome", subject: "Welcome to Social Booster", preheader: "Your account is ready for planning and tracking campaigns.", heading: "Welcome to Social Booster", body: "Your account gives you one place to review services, fund your wallet and follow order progress. Start by checking the available options and their requirements.", ctaText: "Open your dashboard", ctaUrl: "/dashboard" },
-  { id: "first_deposit", name: "First deposit", subject: "See how wallet funding works", preheader: "Review your options before adding funds.", heading: "Know the steps before you pay", body: "Your wallet lists the payment options available to your account. Check the amount and instructions first, and wait for verification before trying a second payment.", ctaText: "Explore wallet funding", ctaUrl: "/dashboard/wallet" },
-  { id: "funded_engagement", name: "Wallet engagement", subject: "Make a plan for your next order", preheader: "Compare service limits and link requirements before ordering.", heading: "Start with one clear goal", body: "Choose the platform and result you care about, then compare current services and their requirements. You can review the price before confirming any order.", ctaText: "Compare services", ctaUrl: "/services" },
-  { id: "post_delivery", name: "Post-delivery follow-up", subject: "Review your last order before planning the next", preheader: "See your completed order and compare next steps.", heading: "Use your last order as a starting point", body: "Check what was delivered and compare it with your original goal. If you plan another order, review the current service description and limits rather than relying on the previous ones.", ctaText: "Review your orders", ctaUrl: "/dashboard/orders" },
-  { id: "winback", name: "30-day win-back", subject: "A fresh look at the Social Booster catalogue", preheader: "See current services and terms at your own pace.", heading: "Pick up when you are ready", body: "If your plans have changed, start with the current catalogue. Compare available services by platform, quantity and support before deciding what fits.", ctaText: "See current services", ctaUrl: "/services" },
-  { id: "loyalty", name: "Customer loyalty", subject: "Get more from your Social Booster order history", preheader: "Use past campaign details to plan more deliberately.", heading: "Keep the details that worked", body: "Your order history makes it easier to compare quantities and delivery status across campaigns. Use it to decide what to repeat and what to change next time.", ctaText: "Open order history", ctaUrl: "/dashboard/orders" },
-  { id: "new_services", name: "New service announcement", subject: "Explore the latest service listings", preheader: "See current details, conditions and supported platforms.", heading: "Find what fits your next campaign", body: "Browse the current service catalogue and read each listing before placing an order. Check link requirements and refill terms for the specific option you choose.", ctaText: "Browse the catalogue", ctaUrl: "/services" },
-  { id: "newsletter", name: "Weekly newsletter", subject: "Social Booster planning notes", preheader: "A short reading list for your next campaign.", heading: "One useful planning habit", body: "Write down what success looks like before choosing a service. Our guides cover platform-specific requirements and ways to measure your progress.", ctaText: "Read the guides", ctaUrl: "/blog" },
-  { id: "seasonal", name: "Seasonal campaign", subject: "Plan ahead for your next busy period", preheader: "Review timing, requirements and service availability.", heading: "Give your campaign time to settle", body: "Ahead of a busy period, confirm your target link and review the service limits before placing an order. Choose a quantity and timing that fit your actual goals.", ctaText: "Compare current services", ctaUrl: "/services" },
-  { id: "first_order", name: "First-order guide", subject: "How to place your first order", preheader: "A short guide to choosing a service and submitting the correct link.", heading: "Place your first order with confidence", body: "Choose the platform and service that match your goal, read the service description carefully, then submit the exact public link requested. You can review progress from your dashboard.", ctaText: "Start a new order", ctaUrl: "/dashboard/new-order" },
-  { id: "funded_no_order", name: "Funded wallet reminder", subject: "Your wallet is ready when you are", preheader: "Review services and place an order when it suits you.", heading: "Your wallet is ready", body: "Your Social Booster wallet is funded. Review the available services, limits and current pricing before you place an order.", ctaText: "Review services", ctaUrl: "/dashboard/new-order" },
-  { id: "order_planning", name: "Campaign planning", subject: "Plan your next social media campaign", preheader: "A practical checklist before placing an order.", heading: "A clearer plan leads to better decisions", body: "Confirm your objective, target platform, public link and quantity before ordering. Review the service limits and expected delivery information so the option you choose fits your campaign.", ctaText: "Review available services", ctaUrl: "/dashboard/new-order" },
-  { id: "education", name: "Educational guide", subject: "A practical guide for your next campaign", preheader: "Useful guidance for planning and measuring social media activity.", heading: "Plan your next campaign with clarity", body: "Our latest guidance explains practical ways to choose a platform, set a useful objective and measure meaningful results.", ctaText: "Read the guides", ctaUrl: "/blog" },
-  { id: "measurement", name: "Measurement guide", subject: "Measure what matters in your campaign", preheader: "Use clear goals and useful metrics for your next campaign.", heading: "Measure progress with purpose", body: "Choose a small set of metrics that match your campaign goal. Track them consistently and compare results over an appropriate period instead of relying on a single number.", ctaText: "Read marketing guides", ctaUrl: "/blog" },
-  { id: "reactivation", name: "Reactivation", subject: "See what is available in Social Booster", preheader: "Review current services and recent platform guidance.", heading: "Ready when your next campaign is", body: "When you are planning your next campaign, you can review current services, requirements and order limits from your account before making a decision.", ctaText: "Review your account", ctaUrl: "/dashboard" },
-  { id: "product_update", name: "Product update", subject: "A Social Booster product update", preheader: "A useful improvement to your account experience.", heading: "A smoother Social Booster experience", body: "We have improved part of the Social Booster experience to make account management, ordering or progress tracking clearer.", ctaText: "View the update", ctaUrl: "/dashboard" },
-  { id: "service_discovery", name: "Service discovery", subject: "Find a service for your next campaign", preheader: "Browse current services by platform and campaign goal.", heading: "Explore current service options", body: "Browse the available services, compare their limits and read each description before deciding which option matches your campaign objective.", ctaText: "Browse services", ctaUrl: "/dashboard/new-order" },
-  { id: "reseller", name: "Reseller and API", subject: "A more efficient workflow for repeat orders", preheader: "Use documented API tools for approved repeat workflows.", heading: "Build a more efficient workflow", body: "If you manage repeat orders, the Social Booster API can help you submit and track approved services through a documented workflow.", ctaText: "Read API documentation", ctaUrl: "/api-docs" },
-  { id: "api_onboarding", name: "API onboarding", subject: "Start using the Social Booster API", preheader: "Follow the documented authentication and order workflow.", heading: "Integrate with clear documentation", body: "Create your API key from the protected dashboard, keep it private and follow the documented request, idempotency and status-checking guidance before using it in production.", ctaText: "Open API documentation", ctaUrl: "/api-docs" },
-  { id: "crypto_guide", name: "Crypto payment guide", subject: "How to fund your wallet with cryptocurrency", preheader: "Review the supported networks and confirmation steps.", heading: "Use the correct network and address", body: "Choose the supported asset and network shown in your wallet, send the exact intended amount within the quote window and submit the transaction details for review.", ctaText: "Open wallet funding", ctaUrl: "/dashboard/wallet" },
-  { id: "security", name: "Account security", subject: "Keep your Social Booster account secure", preheader: "Simple steps that help protect your account.", heading: "Protect your account", body: "Use a unique password, keep verification links and API keys private, and contact support from your account if you notice activity you do not recognize.", ctaText: "Review your account", ctaUrl: "/dashboard" },
-  { id: "support", name: "Support guidance", subject: "Get help with your Social Booster account", preheader: "Use your protected support inbox for account, payment or order questions.", heading: "Support is available from your account", body: "For faster assistance, open a support request from your dashboard and include the relevant order or payment reference without sharing passwords, PINs or one-time codes.", ctaText: "Open support", ctaUrl: "/dashboard/support" },
-  { id: "responsible_use", name: "Responsible use", subject: "Use Social Booster services responsibly", preheader: "Review service requirements and platform policies before ordering.", heading: "Responsible campaign planning", body: "Use services only for lawful campaigns you control, review platform rules and service descriptions, and never submit content or links that violate another person's rights.", ctaText: "Review acceptable use", ctaUrl: "/acceptable-use" },
+const templateNames = [
+  ["announcement", "Announcement"],
+  ["welcome", "Welcome"],
+  ["first_deposit", "First deposit"],
+  ["funded_engagement", "Wallet engagement"],
+  ["post_delivery", "Post-delivery follow-up"],
+  ["winback", "30-day win-back"],
+  ["loyalty", "Customer loyalty"],
+  ["new_services", "New service announcement"],
+  ["newsletter", "Weekly newsletter"],
+  ["seasonal", "Seasonal campaign"],
+  ["first_order", "First-order guide"],
+  ["funded_no_order", "Funded wallet reminder"],
+  ["order_planning", "Campaign planning"],
+  ["education", "Educational guide"],
+  ["measurement", "Measurement guide"],
+  ["reactivation", "Reactivation"],
+  ["product_update", "Product update"],
+  ["service_discovery", "Service discovery"],
+  ["reseller", "Reseller and API"],
+  ["api_onboarding", "API onboarding"],
+  ["crypto_guide", "Crypto payment guide"],
+  ["security", "Account security"],
+  ["support", "Support guidance"],
+  ["responsible_use", "Responsible use"],
 ] as const;
+export const marketingTemplates = templateNames.map(([id, name]) => ({ id, name, ...approvedCreative[id] }));
 
 export type MarketingTemplateId = (typeof marketingTemplates)[number]["id"];
 
